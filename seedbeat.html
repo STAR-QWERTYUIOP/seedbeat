@@ -328,7 +328,7 @@ $('quitBtn').onclick=quit; $('pSetBtn').onclick=function(){ setFromPause=true; $
 $('rBack').onclick=quit; $('rAgain').onclick=function(){ var m=G.m,d=G.d; $('resM').classList.remove('on'); G=null; startGame(m,d); };
 $('rNext').onclick=function(){ var i=G.m.campaign+1; $('resM').classList.remove('on'); G=null; var m=campMeta(i); sel=m; startGame(m,selDiff); };
 addEventListener('keydown',function(e){ if(e.target.tagName==='INPUT') return; var k=e.key.toLowerCase();
-  if(G&&!G.done){ var l=LANE_KEYS.indexOf(k); if(l>=0&&!e.repeat){ judge(l); e.preventDefault(); return; } if(k==='escape'||k===' '){ e.preventDefault(); G.paused?resume():pause(); } }
+  if(G&&!G.done){ var l=LANE_KEYS.indexOf(k); if(l>=0&&!e.repeat){ judge(l); e.preventDefault(); return; } if(k==='escape'||k===' '||(k==='p'&&!e.repeat)){ e.preventDefault(); G.paused?resume():pause(); } }
   else if(k==='escape'){ ['setM'].forEach(function(x){$(x).classList.remove('on');}); } });
 cv.addEventListener('pointerdown',function(e){ var g=geom(), x=e.clientX*devicePixelRatio; var l=Math.floor((x-g.x0)/g.lw); if(l<0) l=0; if(l>3) l=3; judge(l); e.preventDefault(); });
 document.addEventListener('visibilitychange',function(){ if(document.hidden) { pause(); stopPreview(); } });
