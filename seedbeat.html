@@ -259,9 +259,9 @@ var WIN={p:.045,g:.09,o:.135,miss:.16};
 var LANE_KEYS=['d','f','j','k'], LANE_COL=['#7cf0c5','#a68bff','#ffb86b','#6bc8ff'];
 function show(id){ ['menu','game'].forEach(function(s){ $(s).classList.toggle('on',s===id); }); }
 function startGame(m,d){ stopPreview(); if(!engine.init()){ toast('Audio is not available here'); return; }
-  var s=songFor(m); var notes=s.charts[d].map(function(n){return {t:n.t,lane:n.lane,hit:0};});
-  G={m:m,d:d,song:s,notes:notes,next:0,score:0,combo:0,maxCombo:0,j:{p:0,g:0,o:0,m:0},flash:[0,0,0,0],press:[0,0,0,0],pops:[],paused:false,done:false,auto:!!window.__sbAuto};
-  G.player=new SA.Player(engine,s); G.player.start(-2,0.05); // 2s lead-in
+  var s=songFor(m); var notes=s.charts[d].map(function(n){return {t:n.t,lane:n.lane,hit:0,ev:n.ev,hold:n.hold||0};});
+  G={m:m,d:d,song:s,notes:notes,next:0,score:0,combo:0,maxCombo:0,j:{p:0,g:0,o:0,m:0},flash:[0,0,0,0],press:[0,0,0,0],held:[null,null,null,null],down:[0,0,0,0],holds:0,pops:[],paused:false,done:false,auto:!!window.__sbAuto};
+  G.player=new SA.Player(engine,s); G.player.owned=new Set(notes.map(function(n){return n.ev;}).filter(Boolean)); G.player.start(-2,0.05); // 2s lead-in; charted notes are left out of the backing and play when you hit them
   S.plays++; save(); show('game'); resize(); cancelAnimationFrame(raf); raf=requestAnimationFrame(frame); }
 function now(){ if(window.__sbSim!=null) return window.__sbSim; return G.player.songTime()-S.settings.offset/1000; }
 function resize(){ cv.width=innerWidth*devicePixelRatio; cv.height=innerHeight*devicePixelRatio; }
@@ -270,8 +270,12 @@ function geom(){ var W=cv.width,H=cv.height,dp=devicePixelRatio; var lw=Math.min
 function judge(lane){ if(!G||G.paused||G.done) return; var t=now(); G.press[lane]=1; var best=null,bd=1;
   for(var i=G.next;i<G.notes.length;i++){ var n=G.notes[i]; if(n.t-t>WIN.miss) break; if(n.hit||n.lane!==lane) continue; var d=Math.abs(n.t-t); if(d<bd){bd=d;best=n;} }
   if(!best||bd>WIN.miss) return; var k=bd<=WIN.p?'p':bd<=WIN.g?'g':bd<=WIN.o?'o':'m'; register(best,k); }
-function register(n,k){ n.hit=k==='m'?2:1; G.j[k]++; if(k==='m'){ G.combo=0; } else { G.combo++; G.maxCombo=Math.max(G.maxCombo,G.combo); G.flash[n.lane]=1; S.totalNotesHit++; }
+function register(n,k){ n.hit=k==='m'?2:1; G.j[k]++; if(k==='m'){ G.combo=0; } else { G.combo++; G.maxCombo=Math.max(G.maxCombo,G.combo); G.flash[n.lane]=1; S.totalNotesHit++; if(n.ev&&G.player) G.player.hitPlay(n.ev); if(n.hold){ n.hend=n.t+n.hold; G.held[n.lane]=n; } }
   G.score+=Math.round({p:300,g:200,o:100,m:0}[k]*(1+Math.min(G.combo,100)/100)); G.pops.push({lane:n.lane,k:k,a:1}); if(G.pops.length>8) G.pops.shift(); }
+// hold notes: keep the lane pressed until the tail ends
+function release(lane){ if(!G) return; G.down[lane]=0; var n=G.held[lane]; if(!n||G.paused||G.done) return; G.held[lane]=null;
+  if(now()<n.hend-0.15){ n.broke=1; G.combo=0; G.pops.push({lane:lane,k:'b',a:1}); } else holdDone(n); }
+function holdDone(n){ G.held[n.lane]=null; G.holds++; G.score+=Math.round(150*(1+Math.min(G.combo,100)/100)); G.flash[n.lane]=1; G.pops.push({lane:n.lane,k:'h',a:1}); if(G.pops.length>8) G.pops.shift(); }
 function acc(){ var j=G.j,tot=j.p+j.g+j.o+j.m; return tot?(j.p*100+j.g*70+j.o*40)/tot:100; }
 function grade(a){ return a>=95?'S':a>=88?'A':a>=78?'B':a>=65?'C':'D'; }
 function frame(){ raf=requestAnimationFrame(frame); if(!G) return; var t=step(); draw(t); }
@@ -279,6 +283,7 @@ function step(){ var t=now();
   if(!G.paused&&!G.done){
     for(var i=G.next;i<G.notes.length;i++){ var n=G.notes[i]; if(n.t>t+0.02) break; if(!n.hit&&G.auto&&t>=n.t) register(n,'p'); }
     while(G.next<G.notes.length&&(G.notes[G.next].hit||t-G.notes[G.next].t>WIN.miss)){ var nn=G.notes[G.next]; if(!nn.hit) register(nn,'m'); G.next++; }
+    for(var hl=0;hl<4;hl++){ var hn=G.held[hl]; if(hn&&t>=hn.hend) holdDone(hn); else if(hn&&!G.down[hl]&&!G.auto&&t>hn.t+0.25) release(hl); }
     if(t>G.song.duration) finish(); }
   return t; }
 function draw(t){ var g=geom(),c=cx,dp=g.dp,calm=S.settings.calm; c.clearRect(0,0,g.W,g.H);
@@ -296,13 +301,17 @@ function draw(t){ var g=geom(),c=cx,dp=g.dp,calm=S.settings.calm; c.clearRect(0,
     c.beginPath(); c.arc(cxl,g.hy,rr,0,7); c.lineWidth=3*dp; c.strokeStyle=hexA(LANE_COL[l],.55+.45*G.flash[l]); c.stroke();
     if(G.flash[l]>0){ c.beginPath(); c.arc(cxl,g.hy,rr*(1+(calm?0:(1-G.flash[l])*0.6)),0,7); c.fillStyle=hexA(LANE_COL[l],.25*G.flash[l]); c.fill(); G.flash[l]=Math.max(0,G.flash[l]-0.06); }
     c.fillStyle='rgba(238,241,251,.5)'; c.font=600*1+' '+(14*dp)+'px Outfit'; c.textAlign='center'; c.fillText(LANE_KEYS[l].toUpperCase(),cxl,g.hy+g.lw*0.36+26*dp); }
+  // hold tails: the one you are holding runs from the receptor; the rest trail behind their notes
+  for(l=0;l<4;l++){ var hn=G.held[l]; if(!hn) continue; var ty=g.hy-(hn.hend-t)*pxs, hx=g.x0+l*g.lw+g.lw/2; c.fillStyle=hexA(LANE_COL[l],.75); c.fillRect(hx-g.lw*0.16,Math.max(0,ty),g.lw*0.32,g.hy-Math.max(0,ty)); G.press[l]=Math.max(G.press[l],.7); }
+  for(var i=G.next;i<G.notes.length;i++){ var n=G.notes[i]; var y2=g.hy-(n.t-t)*pxs; if(y2<-40) break; if(n.hit||!n.hold) continue; var ty2=g.hy-(n.t+n.hold-t)*pxs, tx=g.x0+n.lane*g.lw+g.lw/2;
+    c.fillStyle=hexA(LANE_COL[n.lane],.4); c.beginPath(); roundRect(c,tx-g.lw*0.16,Math.max(-10,ty2),g.lw*0.32,y2-Math.max(-10,ty2),g.lw*0.16); c.fill(); }
   // notes
   for(var i=G.next;i<G.notes.length;i++){ var n=G.notes[i]; var y2=g.hy-(n.t-t)*pxs; if(y2<-40) break; if(n.hit) continue;
     var nx=g.x0+n.lane*g.lw+g.lw/2; c.beginPath(); roundRect(c,nx-g.lw*0.38,y2-12*dp,g.lw*0.76,24*dp,12*dp);
     var ng=c.createLinearGradient(0,y2-12*dp,0,y2+12*dp); ng.addColorStop(0,LANE_COL[n.lane]); ng.addColorStop(1,hexA(LANE_COL[n.lane],.7)); c.fillStyle=ng;
     if(!calm){ c.shadowColor=LANE_COL[n.lane]; c.shadowBlur=14*dp; } c.fill(); c.shadowBlur=0; }
   // pops
-  var lab={p:'Perfect',g:'Great',o:'Good',m:'Miss'}, col={p:'#ffd76b',g:'#7cf0c5',o:'#7ab8ff',m:'#ff6b8a'};
+  var lab={p:'Perfect',g:'Great',o:'Good',m:'Miss',h:'Hold!',b:'Let go'}, col={p:'#ffd76b',g:'#7cf0c5',o:'#7ab8ff',m:'#ff6b8a',h:'#ffd76b',b:'#ff9f6b'};
   G.pops.forEach(function(p){ if(p.a<=0) return; var x=g.x0+p.lane*g.lw+g.lw/2; c.globalAlpha=p.a; c.fillStyle=col[p.k]; c.font='700 '+(15*dp)+'px Unbounded'; c.fillText(lab[p.k],x,g.hy-g.lw*0.5-(calm?0:(1-p.a)*30*dp)); p.a-=0.025; }); c.globalAlpha=1;
   if(G.combo>=5){ c.fillStyle='rgba(238,241,251,'+(0.85)+')'; c.font='800 '+(44*dp*(1+0.05*pulse))+'px Unbounded'; c.fillText(G.combo,g.W/2,g.H*0.36); c.font='600 '+(12*dp)+'px Outfit'; c.fillStyle='rgba(238,241,251,.5)'; c.fillText('COMBO',g.W/2,g.H*0.36+22*dp); }
   if(t<0){ c.fillStyle='rgba(238,241,251,.8)'; c.font='700 '+(22*dp)+'px Unbounded'; c.fillText(G.m.name,g.W/2,g.H*0.3); }
@@ -322,16 +331,23 @@ function finish(){ G.done=true; G.player.stop(1.2); var a=acc(), gr=grade(a), m=
   $('resM').classList.add('on'); }
 function quit(){ if(G){ G.player.stop(0.3); G.done=true; } cancelAnimationFrame(raf); G=null; if(engine.ctx&&engine.ctx.state==='suspended') engine.ctx.resume(); show('menu'); ['pauseM','resM'].forEach(function(x){$(x).classList.remove('on');}); renderList(); renderDetail(); if(tab==='campaign') renderCamp(); if(tab==='daily') renderDaily(); }
 function pause(){ if(!G||G.done||G.paused) return; G.paused=true; engine.ctx.suspend(); $('pauseM').classList.add('on'); }
-function resume(){ if(!G) return; $('pauseM').classList.remove('on'); engine.ctx.resume().then(function(){ if(G) G.paused=false; }); }
+function resume(){ if(!G||G.counting) return; $('pauseM').classList.remove('on'); G.counting=true; var g=G, n=3, el=$('countIn');
+  if(!el){ el=document.createElement('div'); el.id='countIn'; el.style.cssText='position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;z-index:40;font:800 96px Unbounded,sans-serif;color:#eef1fb;text-shadow:0 4px 30px rgba(0,0,0,.6)'; document.body.appendChild(el); }
+  (function tickDown(){ if(G!==g||!g.paused){ el.textContent=''; return; } if(n===0){ el.textContent=''; g.counting=false; engine.ctx.resume().then(function(){ if(G===g) g.paused=false; }); return; }
+    el.textContent=n; engine.blip&&engine.blip(n===1?880:660,0.08,0.25); n--; setTimeout(tickDown,1000); })(); }
 $('pauseBtn').onclick=pause; $('resumeBtn').onclick=resume;
 $('restartBtn').onclick=function(){ var m=G.m,d=G.d; $('pauseM').classList.remove('on'); G.player.stop(0.05); G=null; engine.ctx.resume().then(function(){ startGame(m,d); }); };
 $('quitBtn').onclick=quit; $('pSetBtn').onclick=function(){ setFromPause=true; $('pauseM').classList.remove('on'); syncSet(); $('setM').classList.add('on'); };
 $('rBack').onclick=quit; $('rAgain').onclick=function(){ var m=G.m,d=G.d; $('resM').classList.remove('on'); G=null; startGame(m,d); };
 $('rNext').onclick=function(){ var i=G.m.campaign+1; $('resM').classList.remove('on'); G=null; var m=campMeta(i); sel=m; startGame(m,selDiff); };
 addEventListener('keydown',function(e){ if(e.target.tagName==='INPUT') return; var k=e.key.toLowerCase();
-  if(G&&!G.done){ var l=LANE_KEYS.indexOf(k); if(l>=0&&!e.repeat){ judge(l); e.preventDefault(); return; } if(k==='escape'||k===' '||(k==='p'&&!e.repeat)){ e.preventDefault(); G.paused?resume():pause(); } }
+  if(G&&!G.done){ var l=LANE_KEYS.indexOf(k); if(l>=0&&!e.repeat){ G.down[l]=1; judge(l); e.preventDefault(); return; } if(k==='escape'||k===' '||(k==='p'&&!e.repeat)){ e.preventDefault(); G.paused?resume():pause(); } }
   else if(k==='escape'){ ['setM'].forEach(function(x){$(x).classList.remove('on');}); } });
-cv.addEventListener('pointerdown',function(e){ var g=geom(), x=e.clientX*devicePixelRatio; var l=Math.floor((x-g.x0)/g.lw); if(l<0) l=0; if(l>3) l=3; judge(l); e.preventDefault(); });
+var ptrLane={};
+cv.addEventListener('pointerdown',function(e){ var g=geom(), x=e.clientX*devicePixelRatio; var l=Math.floor((x-g.x0)/g.lw); if(l<0) l=0; if(l>3) l=3; ptrLane[e.pointerId]=l; if(G) G.down[l]=1; judge(l); e.preventDefault(); });
+function ptrUp(e){ var l=ptrLane[e.pointerId]; delete ptrLane[e.pointerId]; if(l!=null) release(l); }
+addEventListener('pointerup',ptrUp); addEventListener('pointercancel',ptrUp);
+addEventListener('keyup',function(e){ var l=LANE_KEYS.indexOf(e.key.toLowerCase()); if(l>=0) release(l); });
 document.addEventListener('visibilitychange',function(){ if(document.hidden) { pause(); stopPreview(); } });
 
 // test hooks

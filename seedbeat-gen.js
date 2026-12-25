@@ -36,6 +36,7 @@
     { id: 'trap', name: 'Trap', bpm: [130, 150], swing: 0, scales: ['minor', 'phrygian', 'harmonicMinor'], artist: ['Lil Vapor', 'Codeine Comet', 'Smoke Arcade'], hue: 270 },
     { id: 'orchestral', name: 'Orchestral', bpm: [84, 112], swing: 0, scales: ['minor', 'harmonicMinor', 'major'], artist: ['Aurelian Ensemble', 'Hollow Choir', 'North Hall Strings'], hue: 48 },
     { id: 'ambient', name: 'Ambient', bpm: [64, 84], swing: 0, scales: ['major', 'lydian', 'majorPent'], artist: ['Glass Tide', 'Soft Atlas', 'Low Cloud'], hue: 185 },
+    { id: 'piano', name: 'Piano', bpm: [66, 100], swing: 0.06, scales: ['major', 'minor', 'major7', 'dorian', 'lydian'], artist: ['Ivory Window', 'Felt & Hammer', 'Late Recital', 'Quiet Keys', 'Morning Study'], hue: 35 },
     { id: 'metal', name: 'Metal', bpm: [150, 190], swing: 0, scales: ['phrygian', 'minor', 'harmonicMinor'], artist: ['Graveforge', 'Ashen Throne', 'Black Anvil'], hue: 0 }
   ];
   var SCALES = {
@@ -55,7 +56,7 @@
   function songSeed(n) { return (Math.imul(n + 1, 2654435761) ^ 0x5EEDBEA7) >>> 0; }
   function meta(seed, over) {
     var r = RNG(seed ^ 0xA5A5);
-    var st = over && over.style ? styleById(over.style) : STYLES[seed % 12];
+    var st = over && over.style ? styleById(over.style) : STYLES.filter(function (x) { return x.id !== 'piano'; })[seed % 12];
     var bpm = over && over.bpm ? over.bpm : r.i(st.bpm[0], st.bpm[1]);
     var name = (over && over.name) || (r.pick(ADJ) + ' ' + r.pick(NOUN));
     var m = {
@@ -68,7 +69,7 @@
     return m;
   }
   function estimateDiffs(m) {
-    var b = m.bpm / 30; var base = { lofi: 0, ambient: -1, jazzhop: 0, synthwave: 1, house: 1, funk: 1, orchestral: 1, rock: 2, chiptune: 2, trap: 2, dnb: 3, metal: 3 }[m.style] || 0;
+    var b = m.bpm / 30; var base = { lofi: 0, ambient: -1, piano: -1, jazzhop: 0, synthwave: 1, house: 1, funk: 1, orchestral: 1, rock: 2, chiptune: 2, trap: 2, dnb: 3, metal: 3 }[m.style] || 0;
     var lv = Math.round(b + base);
     return [Math.max(1, lv - 3), Math.max(2, lv - 1), lv + 1, lv + 3].map(function (x) { return Math.min(15, x); });
   }
@@ -103,6 +104,7 @@
     else if (id === 'metal') { for (var j = 0; j < 16; j += (variant ? 1 : 2)) k[j] = 0.9; set(s, [4, 12], 1); set(h, [0, 4, 8, 12], 0.5); }
     else if (id === 'rock') { set(k, [0, 6, 8], 1); set(s, [4, 12], 1); set(h, [0, 2, 4, 6, 8, 10, 12, 14], 0.45); if (variant) set(k, [0, 3, 8, 10], 1); }
     else if (id === 'funk') { set(k, [0, 3, 10], 1); set(s, [4, 12], 1); set(s, [7, 9, 15], 0.3); for (var q = 0; q < 16; q++) h[q] = q % 2 ? 0.25 : 0.45; }
+    else if (id === 'piano') { set(k, [0], 0.35); set(h, [4, 12], 0.15); if (variant) set(k, [0, 10], 0.35); }
     else if (id === 'ambient') { set(k, [0], 0.6); set(h, [8], 0.2); if (variant) set(s, [12], 0.4); }
     else if (id === 'orchestral') { set(k, [0, 8], 0.8); if (variant) set(k, [0, 3, 6, 8, 11, 14], 0.8); set(s, [12], 0.5); }
     else if (id === 'chiptune') { set(k, [0, 8, 10], 1); set(s, [4, 12], 0.9); set(h, [0, 2, 4, 6, 8, 10, 12, 14], 0.35); }
@@ -224,11 +226,11 @@
     function onBeat(t, div) { var x = t / (spb / div); return Math.abs(x - Math.round(x)) < 0.08; }
     var pool = [];
     var prev = null;
-    lead.forEach(function (e) { pool.push({ t: e.t, lane: laneLead(e, prev), src: 'lead', w: onBeat(e.t, 1) ? 3 : onBeat(e.t, 2) ? 2 : 1, len: e.dur }); prev = e; });
-    kick.forEach(function (e) { pool.push({ t: e.t, lane: 0, src: 'kick', w: onBeat(e.t, 1) ? 3 : 1.5 }); });
-    snare.forEach(function (e) { pool.push({ t: e.t, lane: 0, src: 'snare', w: e.vel > 0.5 ? 2.5 : 0.5 }); });
-    bass.forEach(function (e) { pool.push({ t: e.t, lane: 3, src: 'bass', w: onBeat(e.t, 1) ? 2.5 : onBeat(e.t, 2) ? 1.5 : 0.8 }); });
-    hats.forEach(function (e) { pool.push({ t: e.t, lane: 0, src: 'hat', w: 0.3 }); });
+    lead.forEach(function (e) { pool.push({ e: e, t: e.t, lane: laneLead(e, prev), src: 'lead', w: onBeat(e.t, 1) ? 3 : onBeat(e.t, 2) ? 2 : 1, len: e.dur }); prev = e; });
+    kick.forEach(function (e) { pool.push({ e: e, t: e.t, lane: 0, src: 'kick', w: onBeat(e.t, 1) ? 3 : 1.5 }); });
+    snare.forEach(function (e) { pool.push({ e: e, t: e.t, lane: 0, src: 'snare', w: e.vel > 0.5 ? 2.5 : 0.5 }); });
+    bass.forEach(function (e) { pool.push({ e: e, t: e.t, lane: 3, src: 'bass', w: onBeat(e.t, 1) ? 2.5 : onBeat(e.t, 2) ? 1.5 : 0.8 }); });
+    hats.forEach(function (e) { pool.push({ e: e, t: e.t, lane: 0, src: 'hat', w: 0.3 }); });
     pool.sort(function (a, b) { return a.t - b.t || b.w - a.w; });
     var cfg = [
       { minGap: spb * 1.0, laneGap: spb * 1.0, minW: 2.5, maxChord: 1 },
@@ -255,11 +257,17 @@
         }
         if (same && out.length && out[out.length - 1].lane === lane) continue;
         var note = { t: +p.t.toFixed(4), lane: lane };
-        if (p.len && p.len > spb * 1.4 && di >= 1) note.hold = +p.len.toFixed(3);
+        if (p.e) Object.defineProperty(note, 'ev', { value: p.e }); // the song event this note plays when you hit it
+        if (p.len && p.len >= spb * 0.75 && di >= 1) note.hold = +Math.min(p.len, spb * 4).toFixed(3);
         out.push(note);
         lastLane[lane] = p.t;
         if (same) chordN++; else { chordN = 1; lastT = p.t; }
       }
+      // a hold must end before the next note in its lane (and before any note at all on the same beat)
+      for (var hi = 0; hi < out.length; hi++) { var hn = out[hi]; if (!hn.hold) continue;
+        for (var hj = hi + 1; hj < out.length; hj++) { var o2 = out[hj]; if (o2.t > hn.t + hn.hold + spb * 0.25) break;
+          if (o2.lane === hn.lane) { hn.hold = +(o2.t - hn.t - spb * 0.25).toFixed(3); break; } }
+        if (hn.hold < spb * 0.6) delete hn.hold; }
       // Easy: guarantee at least something
       if (!out.length) out.push({ t: spb * 4, lane: 1 });
       return out;
@@ -295,12 +303,12 @@
     { seed: 2525, style: 'metal', name: 'Finale: Ashen Throne', bpm: 188, len: 170, boss: true, energy: 1.15 }
   ];
 
-  var SONG_COUNT = 360;
+  var SONG_COUNT = 420, PIANO_FROM = 361; // 361-420 are piano songs, added later; the first 360 keep their numbers
   var _list = null;
   function list() {
     if (_list) return _list;
     _list = [];
-    for (var n = 1; n <= SONG_COUNT; n++) { var m = meta(songSeed(n)); m.num = n; m.id = 'n' + n; _list.push(m); }
+    for (var n = 1; n <= SONG_COUNT; n++) { var m = meta(songSeed(n), n >= PIANO_FROM ? { style: 'piano' } : null); m.num = n; m.id = 'n' + n; _list.push(m); }
     return _list;
   }
   function campaignMeta(i) {

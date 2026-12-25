@@ -13,6 +13,7 @@
     trap: { lead: { w: 'triangle', det: 7, cut: 5000, q: 1, a: .01, r: .3, g: .16, bell: 1 }, pad: { w: 'sawtooth', det: 12, cut: 900, g: .04 }, bass: { w: 'sine', cut: 300, g: .7, glide: 1, long: 1 }, delay: .25, fb: .3, rev: 2.5, wet: .3, kit: '808' },
     orchestral: { lead: { w: 'sawtooth', det: 9, cut: 1800, q: 0, a: .08, r: .6, g: .1, vib: 5 }, pad: { w: 'sawtooth', det: 12, cut: 1100, g: .06, slow: 1 }, bass: { w: 'sawtooth', cut: 600, g: .3 }, delay: .5, fb: .15, rev: 4, wet: .5, kit: 'timpani' },
     ambient: { lead: { w: 'sine', det: 5, cut: 2400, q: 0, a: .15, r: 1.5, g: .15 }, pad: { w: 'triangle', det: 12, cut: 1400, g: .08, slow: 1 }, bass: { w: 'sine', cut: 300, g: .35 }, delay: .5, fb: .5, rev: 5, wet: .6, kit: 'soft' },
+    piano: { lead: { w: 'triangle', det: 3, cut: 4200, q: 0, a: .003, r: .6, g: .26, piano: 1 }, pad: { w: 'triangle', det: 2, cut: 2400, g: .07, broken: 1 }, bass: { w: 'triangle', cut: 1100, g: .42, piano: 1 }, delay: .5, fb: .12, rev: 2.6, wet: .32, kit: 'soft' },
     metal: { lead: { w: 'sawtooth', det: 25, cut: 3500, q: 2, a: .003, r: .15, g: .08, dist: 80 }, pad: { w: 'sawtooth', det: 30, cut: 1400, g: .04, dist: 80 }, bass: { w: 'sawtooth', cut: 900, g: .28, dist: 20 }, delay: .2, fb: .1, rev: 1.6, wet: .2, kit: 'metal' }
   };
   function mtof(m) { return 440 * Math.pow(2, (m - 69) / 12); }
@@ -84,8 +85,11 @@
     setTimeout(function () { try { b.disconnect(); } catch (x) {} }, f * 1000 + 600);
   };
   Player.prototype.suspendable = true;
+  // a hit: play the note's own sound, on its beat if you were early, right away if you were late
+  Player.prototype.hitPlay = function (e) { if (!e || !this.timer) return; var ctx = this.e.ctx, when = this.startAt + (e.t - this.from); this.play(e, Math.max(ctx.currentTime, Math.min(when, ctx.currentTime + 0.12)), true); };
 
-  Player.prototype.play = function (e, t) {
+  Player.prototype.play = function (e, t, force) {
+    if (!force && this.owned && this.owned.has(e)) return; // the player plays this one by hitting its note
     switch (e.type) {
       case 'kick': return this.kick(t, e.vel);
       case 'snare': return this.snare(t, e.vel);
@@ -137,9 +141,16 @@
     if (s.env) { filt.frequency.setValueAtTime(s.cut * 2.5, t); filt.frequency.exponentialRampToValueAtTime(s.cut * 0.4, t + Math.max(0.05, dur)); }
     else filt.frequency.value = s.cut;
     if (s.wob) { var lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 1 / (this.song.spb / 2); lg.gain.value = s.cut * 0.8; lfo.connect(lg); lg.connect(filt.frequency); lfo.start(t); lfo.stop(t + dur + r); }
+    var end;
+    if (s.piano) { // struck string: fast hit, quick drop, long fade; brighter at the start
+      var ring = Math.min(3.5, 0.6 + Math.max(dur, 0.3) + (84 - midi) * 0.03);
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + 0.004); g.gain.exponentialRampToValueAtTime(peak * 0.3, t + 0.22); g.gain.exponentialRampToValueAtTime(0.0001, t + ring);
+      filt.frequency.setValueAtTime(s.cut * 1.6, t); filt.frequency.exponentialRampToValueAtTime(s.cut * 0.5, t + ring * 0.6); end = t + ring + 0.05;
+      var h2 = ctx.createOscillator(), hg = ctx.createGain(); h2.type = 'sine'; h2.frequency.value = f * 2.005; hg.gain.setValueAtTime(peak * 0.35, t); hg.gain.exponentialRampToValueAtTime(0.0001, t + ring * 0.5); h2.connect(hg); hg.connect(g); h2.start(t); h2.stop(end);
+    } else {
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + a);
     g.gain.setValueAtTime(peak, t + Math.max(a, dur)); g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(a, dur) + r);
-    var end = t + Math.max(a, dur) + r + 0.05;
+    end = t + Math.max(a, dur) + r + 0.05; }
     var dets = s.det ? [-s.det, s.det] : [0];
     var pre = filt;
     if (s.dist) { var ws = ctx.createWaveShaper(); ws.curve = distCurve(s.dist); ws.oversample = '2x'; ws.connect(filt); pre = ws; }
@@ -156,11 +167,12 @@
   Player.prototype.lead = function (t, e) { this.voice(t, e.midi + 12, e.dur, this.p.lead, e.vel, 0.6); };
   Player.prototype.bass = function (t, e) {
     var s = this.p.bass; var d = s.long ? e.dur * 2.5 : e.dur;
-    this.voice(t, e.midi, d, { w: s.w, cut: s.cut, q: s.q, g: s.g, a: 0.004, r: 0.08, env: s.env, wob: s.wob, glide: s.glide, dist: s.dist }, e.vel, 0);
+    this.voice(t, e.midi, d, { w: s.w, cut: s.cut, q: s.q, g: s.g, a: 0.004, r: 0.08, piano: s.piano, env: s.env, wob: s.wob, glide: s.glide, dist: s.dist }, e.vel, 0);
     this.lastBass = e.midi;
   };
   Player.prototype.chord = function (t, e) {
     var s = this.p.pad, self = this, spb = this.song.spb;
+    if (s.broken) { var ord = [0, 2, 1, 3, 2, 1]; for (var j = 0; j < 6; j++) this.voice(t + j * spb * 2 / 3, e.notes[ord[j]], spb * 1.5, { w: s.w, det: s.det, cut: s.cut, g: s.g * 1.6, piano: 1 }, e.vel * (j ? 0.8 : 1), 0.5); return; }
     if (s.arp) { for (var i = 0; i < 8; i++) this.voice(t + i * spb / 2, e.notes[i % 4] + 12, spb / 2 * 0.8, { w: s.w, cut: s.cut, g: s.g * 1.4, a: .002, r: .05 }, e.vel, 0.2); return; }
     if (s.stab) { [0, 1.5, 3].forEach(function (b) { e.notes.forEach(function (n) { self.voice(t + b * spb, n, spb * 0.3, { w: s.w, cut: s.cut, det: s.det, g: s.g, a: .005, r: .12 }, e.vel, 0.4); }); }); return; }
     e.notes.forEach(function (n) { self.voice(t, n, e.dur * 0.85, { w: s.w, det: s.det, cut: s.cut, g: s.g, a: s.slow ? 0.6 : 0.08, r: s.slow ? 1.2 : 0.4, dist: s.dist }, e.vel, 0.7); });
