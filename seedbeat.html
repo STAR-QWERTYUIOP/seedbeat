@@ -104,6 +104,7 @@ input[type=range]{flex:1.3;padding:0;border:0;background:none;accent-color:var(-
     <div class="tabs" role="tablist"><button class="tab on" data-tab="songs">Songs</button><button class="tab" data-tab="campaign">Campaign</button><button class="tab" data-tab="daily">Daily</button></div>
     <div class="sp"></div>
     <button class="pill" id="randBtn">Random song</button>
+    <button class="ico" id="tutBtn" title="Tutorial" aria-label="Tutorial">?</button>
     <button class="ico" id="setBtn" title="Settings" aria-label="Settings">&#9881;</button>
   </div>
   <div class="main">
@@ -385,8 +386,36 @@ if(window.LOBBY&&!/#(shot|autotest)/.test(location.hash)){
 renderList(); select(songs[0]);
 if(location.hash==='#shot'){ window.__sbAuto=true; startGame(songs[0],2); window.__sbSim=21.3; }
 if(location.hash==='#autotest'){ window.__sbAuto=true; startGame(songs[0],3); var at0=engine.ctx.currentTime; window.__sbSim=-1; var iv=setInterval(function(){ window.__sbSim+=0.05; step(); if(window.__sbSim<40) return; var audioT=engine.ctx.currentTime-at0; clearInterval(iv); var g=G, hits=g.j.p, n=g.next; finish(); document.body.setAttribute('data-test',JSON.stringify({ctx:engine.ctx.state,audioT:+audioT.toFixed(2),t:+now().toFixed(2),hits:hits,next:n,last:window.__sbLast,plays:S.plays})); },10); }
+/* First Sprout: Seedbeat's hands-on tutorial with Mossy. Plays the first campaign song on Easy, a step at a time. */
+(function(){
+  var W=window;
+  function hits(){ return G?G.j.p+G.j.g+G.j.o:0; }
+  function ended(){ return $('resM').classList.contains('on'); }
+  function keysTxt(){ return matchMedia('(pointer: coarse)').matches?'tap the lanes':'press <b>D F J K</b>'; }
+  function run(){ if(!W.GUIDE||GUIDE.on) return; if(G) quit();
+    GUIDE.run({key:'seedbeat_tut',name:'Mossy',color:'#7cf0c5',face:'radial-gradient(circle at 38% 42%,#14231d 0 7%,transparent 8%),radial-gradient(circle at 62% 42%,#14231d 0 7%,transparent 8%),radial-gradient(circle at 50% 55%,#a8f5d4 0 40%,#3fae80 62%,#14231d 64%)',
+      intro:{title:'First Sprout',text:'Hello, I\'m Mossy! Every note you hit makes the garden grow. Let\'s play the first campaign song on Easy and learn as we go.'},
+      start:function(){ startGame(campMeta(0),0); },
+      steps:[
+        {say:function(){ return 'Notes fall down 4 lanes. When one reaches the line, '+keysTxt()+' for that lane. Hit 8 notes. '+Math.min(8,hits())+'/8'; },top:1,done:function(){ return hits()>=8||ended(); }},
+        {say:function(){ return 'Timing matters: <b>Perfect</b> scores most, then Great and OK. Missed notes break your combo. Perfect '+(G?G.j.p:0)+' · Miss '+(G?G.j.m:0); },top:1,done:function(){ return hits()>=14||ended(); }},
+        {say:'Long notes are <b>holds</b>: keep the key down until the tail ends.',top:1,done:function(){ return ended()||!G||G.holds>=1||!G.notes.some(function(n){return n.hold&&!n.hit;}); }},
+        {say:function(){ return 'Now build a <b>combo</b>: 10 hits in a row. Combo '+(G?G.combo:0)+', best '+(G?G.maxCombo:0)+'.'; },top:1,done:function(){ return ended()||G&&G.maxCombo>=10; }},
+        {say:'Great rhythm! Play to the end of the song.',top:1,done:ended},
+        {say:'Your grade comes from accuracy. Anything above D unlocks the next campaign song.',sel:'#resM .rbox,#resM',top:1,next:1},
+        {say:'Pick from hundreds of songs here, play the 24-song Campaign, or try today\'s Daily song. Happy growing!',enter:function(){ if(G) quit(); },sel:'.tabs',next:1}
+      ],
+      end:function(fin){ if(G) quit(); }
+    });
+  }
+  $('tutBtn').onclick=run;
+  addEventListener('hub:tutorial',run);
+  addEventListener('load',function(){ setTimeout(function(){ if(W.GUIDE&&!GUIDE.seen('seedbeat_tut')&&!S.plays) run(); },1200); });
+  W.__sb={run:run,get G(){return G;},finish:function(){finish();}};
+})();
 })();
 </script>
+<script src="/guide.js"></script>
 <script src="/intro.js" data-game="seedbeat" data-accent="#7cf0c5" data-font="Unbounded"></script>
 </body>
 </html>
